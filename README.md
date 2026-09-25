@@ -31,7 +31,7 @@ isco_classifier_rag/
 │   │   └── prompt.md
 │   └── raw/
 │       ├── glossary.csv
-│       ├── inputs.csv
+│       ├── inputs.csv                # ⚠️ fictional/sample data - not real
 │       ├── ISCO-08 EN Structure and definitions.csv
 │       ├── ISCO-08 Luxembourg.csv
 │       ├── isco08_de_fr.csv
@@ -49,6 +49,8 @@ isco_classifier_rag/
 ├── README.md
 ├── requirements.txt
 ```
+
+> **Note:** `data/raw/inputs.csv` contains fictional example data for demonstration purposes only — it does not contain real job descriptions or respondent data.
 
 ---
 
@@ -177,7 +179,7 @@ OUTPUT_DIR/last_batch_classification_results.csv
 # 🧪 Running a Single Test
 
 ```bash
-python test_single.py
+python src/isco_classifier/test.py
 ```
 
 Example test query:
