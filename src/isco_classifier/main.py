@@ -9,10 +9,10 @@ from document_stores import create_isco_store, create_glossary_store
 import pandas as pd
 
 # Set up absolute paths
-DATA_DIR = Path("YOUR_DATA_DIR") 
-PROCESSED_DIR = Path("YOUR_PROCESSED_DIR")
-OUTPUT_DIR = Path("YOUR_OUTPUT_DIR")
-PROMPTS_DIR = Path("YOUR_PROMPTS_DIR")
+DATA_DIR = Path("/Users/aleksandra.frania/Documents/isco_classifier_rag/data/raw") 
+PROCESSED_DIR = Path("/Users/aleksandra.frania/Documents/isco_classifier_rag/data/processed")
+OUTPUT_DIR = Path("/Users/aleksandra.frania/Documents/isco_classifier_rag/data/output")
+PROMPTS_DIR = Path("/Users/aleksandra.frania/Documents/isco_classifier_rag/data/prompts")
 
 # Create directories if they don't exist
 PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
@@ -86,7 +86,7 @@ if __name__ == "__main__":
     import time
     
     # Load input data for batch classification
-    input_file = DATA_DIR / "YOUR_INPUT_FILE.csv"  
+    input_file = DATA_DIR / "inputs.csv"  
     if input_file.exists():
         print(f"Loading input data from {input_file}...")
         inputs_df = pd.read_csv(input_file)
@@ -122,15 +122,19 @@ if __name__ == "__main__":
             end_time = time.time()
             elapsed_time = end_time - start_time
             
-            # Convert to DataFrame
-            results_data = [r.to_dict() for r in results if r is not None]
-            results_df = pd.DataFrame(results_data)
-            
+            # Convert to DataFrame (failed queries stay in place as rows with an error message)
+            n_failed = sum(r is None for r in results)
+            results_data = [
+                r.to_dict() if r is not None else {"explanation": "ERROR: classification failed"}
+                for r in results
+            ]
+            results_df = pd.DataFrame(results_data, index=inputs_df.index)
+
             # Ensure isei is saved as integer (not float)
             if 'isei' in results_df.columns:
                 results_df['isei'] = results_df['isei'].astype('Int64')  # pandas nullable integer
-            
-            # Combine with original data
+
+            # Combine with original data (same row order and index)
             output_df = pd.concat([inputs_df, results_df], axis=1)
             
             # Save results with proper float formatting for cost
@@ -146,6 +150,7 @@ if __name__ == "__main__":
             print(f"{'='*60}")
             print(f"Total time: {elapsed_time:.2f} seconds ({elapsed_time/60:.2f} minutes)")
             print(f"Jobs processed: {len(results_df)}")
+            print(f"Failed queries: {n_failed}")
             print(f"Average time per job: {elapsed_time/len(results_df):.2f} seconds")
             print(f"Throughput: {len(results_df)/(elapsed_time/60):.2f} jobs/minute")
         
