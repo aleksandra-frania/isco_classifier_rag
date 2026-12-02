@@ -26,7 +26,7 @@ It classifies short job descriptions (e.g. written by children about their paren
 isco_classifier_rag/
 │
 ├── data/                 
-│   ├── processed/
+│   ├── processed/            # created automatically (vector databases)
 │   ├── prompts/
 │   │   └── prompt.md
 │   └── raw/
@@ -37,7 +37,7 @@ isco_classifier_rag/
 │       ├── isco08_de_fr.csv
 │       └── l1_schools_2025.csv
 │
-├── output/               
+├── output/                   # created automatically (classification results)               
 │
 ├── src/
 │   └── isco_classifier/
@@ -54,24 +54,27 @@ isco_classifier_rag/
 
 ---
 
-# ⚙️ Required Directory Placeholders
+# ⚙️ Paths
 
-You **must replace** the following placeholders in `main.py`:
+By default all paths are relative to the repository folder, so the example data works without any changes:
 
-```python
-DATA_DIR = Path("YOUR_DATA_DIR") 
-PROCESSED_DIR = Path("YOUR_PROCESSED_DIR")
-OUTPUT_DIR = Path("YOUR_OUTPUT_DIR")
-PROMPTS_DIR = Path("YOUR_PROMPTS_DIR")
+| Folder | Default | Environment variable |
+|--------|---------|----------------------|
+| Reference and input data | `data/raw/` | `ISCO_DATA_DIR` |
+| Vector databases | `data/processed/` | `ISCO_PROCESSED_DIR` |
+| Results | `output/` | `ISCO_OUTPUT_DIR` |
+| Prompts | `data/prompts/` | `ISCO_PROMPTS_DIR` |
+
+The folders `data/processed/` and `output/` are created automatically on the first run.
+
+The input file defaults to `data/raw/inputs.csv`. Set `ISCO_INPUT_FILE` to use another file name (inside the data folder). The data folder must also contain the ISCO reference files.
+
+To use your own data, set the variables before running, for example:
+
+```bash
+export ISCO_DATA_DIR="/path/to/my/data"
+export ISCO_INPUT_FILE="my_inputs.csv"
 ```
-
-And modify this line in `main.py`:
-
-```python
-input_file = DATA_DIR / "YOUR_INPUT_FILE.csv"
-```
-
-Replace with your actual filename.
 
 ---
 
@@ -172,7 +175,7 @@ See `data/raw/inputs.csv` for a (fictional) example.
 # 🚀 Running Batch Classification
 
 ```bash
-python main.py
+python src/isco_classifier/main.py
 ```
 
 If the input file exists, the script will:
