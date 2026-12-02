@@ -11,7 +11,7 @@ import re
 
 
 # Default data paths - can be overridden
-DEFAULT_DATA_DIR = Path("YOUR_DATA_DIR")
+DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
 
 
 class RAGStore:

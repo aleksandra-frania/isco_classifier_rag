@@ -5,14 +5,16 @@ Fast, direct implementation matching the R version's performance.
 import os
 from pathlib import Path
 from openai import OpenAI
-from document_stores import create_isco_store, create_glossary_store
+from document_stores import create_isco_store, create_glossary_store, load_isco_table
 import pandas as pd
 
-# Set up absolute paths
-DATA_DIR = Path("/Users/aleksandra.frania/Documents/isco_classifier_rag/data/raw") 
-PROCESSED_DIR = Path("/Users/aleksandra.frania/Documents/isco_classifier_rag/data/processed")
-OUTPUT_DIR = Path("/Users/aleksandra.frania/Documents/isco_classifier_rag/data/output")
-PROMPTS_DIR = Path("/Users/aleksandra.frania/Documents/isco_classifier_rag/data/prompts")
+# Paths default to the repository folders, so the sample data works as-is.
+# For your own data, set the environment variables ISCO_DATA_DIR, ISCO_INPUT_FILE etc. instead of editing the code.
+BASE_DIR = Path(__file__).resolve().parents[2]
+DATA_DIR = Path(os.getenv("ISCO_DATA_DIR", BASE_DIR / "data" / "raw"))
+PROCESSED_DIR = Path(os.getenv("ISCO_PROCESSED_DIR", BASE_DIR / "data" / "processed"))
+OUTPUT_DIR = Path(os.getenv("ISCO_OUTPUT_DIR", BASE_DIR / "output"))
+PROMPTS_DIR = Path(os.getenv("ISCO_PROMPTS_DIR", BASE_DIR / "data" / "prompts"))
 
 # Create directories if they don't exist
 PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
@@ -34,6 +36,7 @@ print("Initializing stores...")
 isco_store = create_isco_store(isco_store_path, client, data_dir=DATA_DIR)
 glossary_store = create_glossary_store(glossary_store_path, client, data_dir=DATA_DIR)
 print("Stores ready!\n")
+isco_df = load_isco_table(DATA_DIR)
 
 # Define tools for OpenAI function calling
 tools = [
@@ -86,7 +89,7 @@ if __name__ == "__main__":
     import time
     
     # Load input data for batch classification
-    input_file = DATA_DIR / "inputs.csv"  
+    input_file = DATA_DIR / os.getenv("ISCO_INPUT_FILE", "inputs.csv")  
     if input_file.exists():
         print(f"Loading input data from {input_file}...")
         inputs_df = pd.read_csv(input_file)

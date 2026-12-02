@@ -276,24 +276,14 @@ def process_isco_result(messages: List[Dict], tools_used: List[Dict],
     isco_title = None
     isei = None
     
-    if isco_code:
-        # Load ISCO info if not provided
-        if isco_df is None:
-            data_dir = Path("YOUR_DATA_DIR")
-            isco_path = data_dir / "ISCO-08 EN Structure and definitions.csv"
-            if isco_path.exists():
-                isco_df = pd.read_csv(isco_path)
-        
-        if isco_df is not None and not isco_df.empty:
-            isco_df['ISCO 08 Code'] = isco_df['ISCO 08 Code'].astype(str)
-            matching_rows = isco_df[isco_df['ISCO 08 Code'] == str(isco_code)]
-            if matching_rows is not None and not matching_rows.empty:
-                row = matching_rows.iloc[0]
-                isco_title = row.get('Title EN')
-
-                raw_isei = row.get('ISEI value')
-                if pd.notna(raw_isei):
-                    isei = int(raw_isei)
+    if isco_code and isco_df is not None:
+        matching_rows = isco_df[isco_df['ISCO 08 Code'] == str(isco_code).strip()]
+        if not matching_rows.empty:
+            row = matching_rows.iloc[0]
+            isco_title = row.get('Title EN')
+            raw_isei = row.get('ISEI value')
+            if pd.notna(raw_isei):
+                isei = int(raw_isei)
 
                 
     if not isco_code:
@@ -390,34 +380,8 @@ def parallel_chat(queries: List[str], client, system_prompt: str, tools: List[Di
     Returns:
         List of ISCOResult objects
     """
-    # Load ISCO info once for all queries if not provided
     if isco_df is None:
-        data_dir = Path("/home/users/afrania/LUCET/isco-classifier-claude/data/raw")
-
-        # Load ISCO definitions (REQUIRED for RAG + titles)
-        defs_path = data_dir / "ISCO-08 EN Structure and definitions.csv"
-        isco_df = pd.read_csv(defs_path)
-        isco_df['ISCO 08 Code'] = isco_df['ISCO 08 Code'].astype(str)
-
-        # Load ISEI values (metadata only)
-        isei_path = data_dir / "isco08_de_fr.csv"
-        if isei_path.exists():
-            isei_df = pd.read_csv(isei_path)
-            isei_df['ISCO 08 Code'] = isei_df['ISCO 08 Code'].astype(str)
-
-            # Convert ISEI float → int at LOAD TIME
-            isei_df['ISEI value'] = (
-                isei_df['ISEI value']
-                .where(pd.notna(isei_df['ISEI value']))
-                .astype('Int64')   # pandas nullable integer
-            )
-
-            # Merge ISEI into definitions
-            isco_df = isco_df.merge(
-                isei_df[['ISCO 08 Code', 'ISEI value']],
-                on='ISCO 08 Code',
-                how='left'
-            )
+        raise ValueError("isco_df is required: load it with document_stores.load_isco_table(DATA_DIR)")
 
     
     results = [None] * len(queries)
