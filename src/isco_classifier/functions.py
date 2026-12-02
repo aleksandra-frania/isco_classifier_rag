@@ -2,6 +2,7 @@
 Functions for ISCO classification and result processing using OpenAI direct API.
 """
 import json
+import re
 import time
 from typing import List, Dict, Any, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -215,6 +216,14 @@ def handle_tool_calls(client, messages, tools, isco_store, glossary_store,
     return messages, tools_used, total_tokens
 
 
+def parse_percentage(value: str) -> int:
+    """Convert '85', '85%' or ' 85 % ' to the integer 85."""
+    match = re.search(r"\d+", value)
+    if match is None:
+        raise ValueError(f"No number found in {value!r}")
+    return int(match.group())
+
+
 def process_isco_result(messages: List[Dict], tools_used: List[Dict], 
                        tokens: Dict, elapsed: float, model: str,
                        isco_df: pd.DataFrame = None) -> ISCOResult:
@@ -258,8 +267,8 @@ def process_isco_result(messages: List[Dict], tools_used: List[Dict],
     
     try:
         isco_code = None if values[0] == "NA" else values[0]
-        pct_certain = int(values[1])
-        pct_serious = int(values[2])
+        pct_certain = parse_percentage(values[1])
+        pct_serious = parse_percentage(values[2])
     except (ValueError, IndexError) as e:
         return ISCOResult(
             isco=None,
