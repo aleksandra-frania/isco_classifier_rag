@@ -208,8 +208,8 @@ Pricing is defined inside `functions.py`:
 PRICING = {
     "gpt-5-mini": {
         "input": 0.25,
-        "output": 0.025,
-        "cached_input": 2.00
+        "cached_input": 0.025,
+        "output": 2.00
     }
 }
 ```

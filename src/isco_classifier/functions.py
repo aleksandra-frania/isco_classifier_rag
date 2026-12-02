@@ -10,12 +10,12 @@ import pandas as pd
 from pathlib import Path
 
 
-# OpenAI API Pricing (as of 2025, in USD per 1M tokens)
+# OpenAI API Pricing for gpt-5-mini (USD per 1M tokens), see https://developers.openai.com/api/docs/pricing
 PRICING = {
     "gpt-5-mini": {
         "input": 0.25,
-        "output": 0.025,
-        "cached_input": 2.00
+        "cached_input": 0.025,
+        "output": 2.00
     }
 }
 
