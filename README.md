@@ -157,6 +157,18 @@ ISCO_CODE, PCT_CERTAIN, PCT_SERIOUS
 
 ---
 
+# 📄 Input File Format
+
+The input CSV needs a header row with these two columns:
+
+| Column | Description |
+|--------|-------------|
+| job | Job title as written by the respondent |
+| description | Optional free-text description of the job (may be empty) |
+
+Both columns are combined into one text per respondent before classification.
+See `data/raw/inputs.csv` for a (fictional) example.
+
 # 🚀 Running Batch Classification
 
 ```bash

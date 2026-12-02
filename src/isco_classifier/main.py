@@ -119,7 +119,8 @@ if __name__ == "__main__":
                 isco_store,
                 glossary_store,
                 max_workers=50,
-                model="gpt-5-mini"
+                model="gpt-5-mini",
+                isco_df=isco_df
             )
             
             end_time = time.time()
