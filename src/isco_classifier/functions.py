@@ -144,12 +144,14 @@ def handle_tool_calls(client, messages, tools, isco_store, glossary_store,
     tools_used = []
     total_tokens = {}
     
-    for iteration in range(max_iterations):
+    for iteration in range(max_iterations + 1):
+        # After max_iterations rounds of searching, force a final answer from what was retrieved
+        tool_choice = "auto" if iteration < max_iterations else "none"
         response = client.chat.completions.create(
             model=model,
             messages=messages,
             tools=tools,
-            tool_choice="auto"
+            tool_choice=tool_choice
         )
         
         # Accumulate token usage
