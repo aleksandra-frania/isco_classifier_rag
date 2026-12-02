@@ -1,5 +1,5 @@
 """
-Document stores for RAG retrieval using ChromaDB with hybrid search.
+Document stores for RAG retrieval using ChromaDB with vector (semantic) search.
 """
 import chromadb
 from chromadb.config import Settings
@@ -15,7 +15,7 @@ DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
 
 
 class RAGStore:
-    """Wrapper for ChromaDB with hybrid search (vector + BM25)."""
+    """Wrapper for ChromaDB with vector (semantic) search."""
     
     def __init__(self, db_path: str, collection_name: str, openai_client):
         """Initialize the RAG store."""
@@ -59,7 +59,7 @@ class RAGStore:
     
     def search(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
         """
-        Search for relevant chunks using hybrid retrieval.
+        Search for relevant chunks using vector (semantic) retrieval.
         ChromaDB uses cosine similarity by default (equivalent to vector search).
         """
         results = self.collection.query(

@@ -4,7 +4,7 @@ This project implements an **ISCO-08 job classification pipeline** using:
 
 - 🔎 **RAG (Retrieval-Augmented Generation)** with ChromaDB  
 - 🧠 **OpenAI GPT models** (`gpt-5-mini`)  
-- 📚 Hybrid retrieval (semantic vector search + BM25)  
+- 📚 Semantic vector search (embeddings with `text-embedding-3-small`, cosine similarity)
 - ⚡ Parallel batch processing  
 
 It classifies short job descriptions (e.g. written by children about their parents) into official **ISCO-08 occupation codes**, and returns:

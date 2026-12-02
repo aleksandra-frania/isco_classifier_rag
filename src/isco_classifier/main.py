@@ -47,7 +47,7 @@ tools = [
             "description": (
                 "Use this tool to retrieve the most relevant excerpts from the ISCO "
                 "knowledge store for a given text input. This function uses both "
-                "vector (semantic) similarity and BM25 text search."
+                "vector (semantic) similarity search."
             ),
             "parameters": {
                 "type": "object",
@@ -67,7 +67,7 @@ tools = [
             "name": "rag_retrieve_glossary_excerpts",
             "description": (
                 "Use this tool to retrieve glossary entries for a given text input. "
-                "This function uses both vector (semantic) similarity and BM25 text search."
+                "This function uses vector (semantic) similarity search."
             ),
             "parameters": {
                 "type": "object",
