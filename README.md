@@ -321,6 +321,7 @@ results = glossary_store.search(function_args['text'], top_k=3)
 - ISEI values are converted to nullable integers
 - Empty job descriptions return code `9999`
 - Errors are caught and logged per query
+- The MIT license covers the code only. The ISCO-08 reference files in `data/raw/` come from the ILO and remain subject to their original terms.
 
 ---
 
