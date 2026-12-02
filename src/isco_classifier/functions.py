@@ -19,6 +19,8 @@ PRICING = {
     }
 }
 
+NOT_CLASSIFIABLE_TITLE = "Not classifiable"
+
 
 def calculate_cost(tokens: Dict[str, int], model: str = "gpt-5-mini") -> float:
     """
@@ -288,8 +290,9 @@ def process_isco_result(messages: List[Dict], tools_used: List[Dict],
                 isei = int(raw_isei)
 
                 
-    if not isco_code:
+    if not isco_code or isco_code == "9999":
         isco_code = "9999"
+        isco_title = NOT_CLASSIFIABLE_TITLE
         if not explanation:
             explanation = "Unclassifiable job description."
     
@@ -337,7 +340,7 @@ def get_isco(query: str, client, system_prompt: str, tools: List[Dict],
             isco="9999",
             pct_certain=100,
             pct_serious=0,
-            isco_title="Not classifiable / empty description",
+            isco_title=NOT_CLASSIFIABLE_TITLE,
             explanation="Empty job and description fields.",
             elapsed_seconds=elapsed,
             tools_used=[],
