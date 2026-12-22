@@ -135,8 +135,8 @@ def glossary_to_chunks(glossary_df: pd.DataFrame) -> List[Dict[str, Any]]:
 
 
 def pad_isco_codes(text: str) -> str:
-    """Pad ISCO codes to 4 digits with trailing zeros."""
-    return re.sub(r'\b(\d{1,3})\b', lambda m: m.group(1).ljust(4, '0'), text)
+    """Pad ISCO codes to 4 digits with trailing zeros. Only the name 'ISCO-08' is left alone."""
+    return re.sub(r'\b(?!(?<=ISCO-)08\b)(\d{1,3})\b', lambda m: m.group(1).ljust(4, '0'), text)
 
 def load_isco_table(data_dir: Path) -> pd.DataFrame:
     """
@@ -149,12 +149,9 @@ def load_isco_table(data_dir: Path) -> pd.DataFrame:
     # Read everything as text so leading zeros are never lost
     isco_df = pd.read_csv(data_dir / "ISCO-08 EN Structure and definitions.csv", dtype=str)
 
-    # The EN file has codes of natural length (1, 11, 111, 1111) and Armed Forces codes
-    # without their leading zero. 'Level' (1-4) = number of digits the original code had.
-    isco_df["ISCO 08 Code"] = [
-        code.strip().zfill(int(level)).ljust(4, "0")
-        for code, level in zip(isco_df["ISCO 08 Code"], isco_df["Level"])
-    ]
+    # All codes in the file have 4 digits. Excel removes leading zeros when it saves a CSV
+    # (0110 becomes 110), so put them back
+    isco_df["ISCO 08 Code"] = isco_df["ISCO 08 Code"].str.strip().str.zfill(4)
 
     isco_df = isco_df.drop(columns=["Level", "Notes"], errors="ignore")
 
@@ -171,6 +168,9 @@ def load_isco_table(data_dir: Path) -> pd.DataFrame:
     isco_de_fr = pd.read_csv(data_dir / "isco08_de_fr.csv", dtype=str)
     isco_de_fr["ISCO 08 Code"] = isco_de_fr["ISCO 08 Code"].str.strip().str.zfill(4)
     isco_de_fr["ISEI value"] = pd.to_numeric(isco_de_fr["ISEI value"]).round().astype("Int64")
+    unknown = sorted(set(isco_df["ISCO 08 Code"]) - set(isco_de_fr["ISCO 08 Code"]))
+    if unknown:
+        raise ValueError(f"ISCO codes not found in isco08_de_fr.csv (not padded to 4 digits?): {unknown[:10]}")
     isco_df = isco_df.merge(isco_de_fr, on="ISCO 08 Code", how="left")
 
     # Column order: Title EN, Title DE/FR, ISEI value, rest
