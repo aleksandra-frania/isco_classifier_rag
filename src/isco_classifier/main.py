@@ -85,7 +85,10 @@ tools = [
 
 
 if __name__ == "__main__":
-    from functions import parallel_chat, prepare_inputs, results_to_df, build_full_results
+    from functions import (parallel_chat, prepare_inputs, results_to_df, build_full_results,
+                           load_progress, save_progress)
+    import hashlib
+    import json
     import time
 
     input_file = DATA_DIR / os.getenv("ISCO_INPUT_FILE", "inputs.csv")
@@ -117,20 +120,43 @@ if __name__ == "__main__":
     print(f"Removed: {n_empty} empty, {n_duplicates} duplicate(s)")
     print(f"Classifying {len(to_classify)} unique job descriptions in parallel...")
 
-    # Classify the remaining rows
+    # Classify the remaining rows. Every result is saved as soon as it is finished, so a run
+    # that stops early can be continued by starting the script again.
+    model = "gpt-6-luna"
+    progress_file = OUTPUT_DIR / f"{input_file.stem}_progress.jsonl"
+
+    # Saved results are only reused if model, prompt, tools and reference data are the same
+    settings = [model, system_prompt, tools,
+                isco_store.collection.metadata, glossary_store.collection.metadata]
+    run_id = hashlib.sha256(json.dumps(settings, sort_keys=True).encode("utf-8")).hexdigest()
+
+    texts = to_classify["job_description"].tolist()
+    keys = [text.casefold() for text in texts]
+    saved = load_progress(progress_file, run_id)
+    todo = [(key, text) for key, text in zip(keys, texts) if key not in saved]
+    if len(todo) < len(texts):
+        print(f"Continuing an earlier run: {len(texts) - len(todo)} already done, {len(todo)} to go")
+
+    def on_result(idx, result):
+        key = todo[idx][0]
+        saved[key] = result.to_dict()
+        save_progress(progress_file, run_id, key, saved[key])
+
     start_time = time.time()
-    results = parallel_chat(
-        to_classify["job_description"].tolist(),
+    parallel_chat(
+        [text for _, text in todo],
         client,
         system_prompt,
         tools,
         isco_store,
         glossary_store,
         max_workers=50,
-        model="gpt-6-luna",
-        isco_df=isco_df
+        model=model,
+        isco_df=isco_df,
+        on_result=on_result
     )
     elapsed_time = time.time() - start_time
+    results = [saved.get(key) for key in keys]  # None = failed
     n_failed = sum(r is None for r in results)
     results_df = results_to_df(results, to_classify["input_row"])
 
@@ -163,3 +189,10 @@ if __name__ == "__main__":
     print(f"  Classified rows only: {classified_file}")
     print(f"  Removed rows:         {removed_file}")
     print(f"  All input rows:       {full_file}")
+    
+
+    # The final files are saved: the progress file is only still needed to retry failed rows
+    if n_failed > 0:
+        print(f"\n{n_failed} row(s) failed. Run the script again to retry only those.")
+    else:
+        progress_file.unlink(missing_ok=True)

@@ -377,7 +377,8 @@ def get_isco(query: str, client, system_prompt: str, tools: List[Dict],
 
 def parallel_chat(queries: List[str], client, system_prompt: str, tools: List[Dict],
                  isco_store, glossary_store, max_workers: int = 20,
-                 model: str = "gpt-6-luna", isco_df: pd.DataFrame = None) -> List[ISCOResult]:
+                 model: str = "gpt-6-luna", isco_df: pd.DataFrame = None,
+                 on_result=None) -> List[ISCOResult]:
     """
     Process multiple queries in parallel for maximum speed.
     
@@ -412,13 +413,20 @@ def parallel_chat(queries: List[str], client, system_prompt: str, tools: List[Di
         }
         
         # Collect results as they complete
-        for future in as_completed(future_to_idx):
-            idx = future_to_idx[future]
-            try:
-                results[idx] = future.result()
-            except Exception as e:
-                print(f"Error processing query {idx}: {e}")
-                results[idx] = None
+        try:
+            for future in as_completed(future_to_idx):
+                idx = future_to_idx[future]
+                try:
+                    results[idx] = future.result()
+                except Exception as e:
+                    print(f"Error processing query {idx}: {e}")
+                    continue
+                if on_result is not None:
+                    on_result(idx, results[idx])
+        except BaseException:
+            # Stopped (for example with Ctrl+C): do not start the queries that are still waiting
+            executor.shutdown(wait=False, cancel_futures=True)
+            raise
     
     return results
 
@@ -494,10 +502,10 @@ def prepare_inputs(inputs_df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def results_to_df(results: List[Optional[ISCOResult]], input_rows) -> pd.DataFrame:
+def results_to_df(results: List[Optional[Dict[str, Any]]], input_rows) -> pd.DataFrame:
     """Convert results to a DataFrame indexed by input_row (failed queries keep their row)."""
     data = [
-        r.to_dict() if r is not None else {"explanation": "ERROR: classification failed"}
+        r if r is not None else {"explanation": "ERROR: classification failed"}
         for r in results
     ]
     df = pd.DataFrame(data, index=pd.Index(input_rows, name="input_row"), columns=RESULT_COLUMNS)
@@ -538,3 +546,29 @@ def build_full_results(prepared_df: pd.DataFrame, results_df: pd.DataFrame) -> p
         full[col] = full[col].mask(is_empty, value)
 
     return pd.concat([prepared_df, full], axis=1)
+
+
+
+def load_progress(progress_file: Path, run_id: str) -> Dict[str, Dict[str, Any]]:
+    """
+    Load the results saved by an earlier run that stopped early, as {text: result}.
+    Results made with other settings (another run_id) are ignored.
+    """
+    saved = {}
+    if progress_file.exists():
+        for line in progress_file.read_text(encoding="utf-8").splitlines():
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # empty line, or a line cut off by a crash
+            if entry["run_id"] == run_id:
+                saved[entry["text"]] = entry["result"]
+    return saved
+
+
+def save_progress(progress_file: Path, run_id: str, text: str, result: Dict[str, Any]):
+    """Add one finished result to the progress file."""
+    entry = {"run_id": run_id, "text": text, "result": result}
+    with open(progress_file, "a", encoding="utf-8") as f:
+        # Starting with a new line keeps this entry readable if the previous one was cut off
+        f.write("\n" + json.dumps(entry, ensure_ascii=False))
