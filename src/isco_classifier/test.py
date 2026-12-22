@@ -16,7 +16,7 @@ result = get_isco(
     tools,
     isco_store,
     glossary_store,
-    model="gpt-5-mini",
+    model="gpt-6-luna",
     isco_df=isco_df
 )
 

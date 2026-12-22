@@ -42,130 +42,121 @@ isco_df = load_isco_table(DATA_DIR)
 tools = [
     {
         "type": "function",
-        "function": {
-            "name": "rag_retrieve_isco_excerpts",
-            "description": (
-                "Use this tool to retrieve the most relevant excerpts from the ISCO "
-                "knowledge store for a given text input. This function uses both "
-                "vector (semantic) similarity search."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "text": {
-                        "type": "string",
-                        "description": "The text to search for in the ISCO knowledge base"
-                    }
-                },
-                "required": ["text"]
-            }
+        "name": "rag_retrieve_isco_excerpts",
+        "description": (
+            "Use this tool to retrieve the most relevant excerpts from the ISCO "
+            "knowledge store for a given text input. This function uses "
+            "vector (semantic) similarity search."
+        ),
+        "strict": True,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": "The text to search for in the ISCO knowledge base"
+                }
+            },
+            "required": ["text"],
+            "additionalProperties": False
         }
     },
     {
         "type": "function",
-        "function": {
-            "name": "rag_retrieve_glossary_excerpts",
-            "description": (
-                "Use this tool to retrieve glossary entries for a given text input. "
-                "This function uses vector (semantic) similarity search."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "text": {
-                        "type": "string",
-                        "description": "The text to search for in the glossary"
-                    }
-                },
-                "required": ["text"]
-            }
+        "name": "rag_retrieve_glossary_excerpts",
+        "description": (
+            "Use this tool to retrieve glossary entries for a given text input. "
+            "This function uses vector (semantic) similarity search."
+        ),
+        "strict": True,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": "The text to search for in the glossary"
+                }
+            },
+            "required": ["text"],
+            "additionalProperties": False
         }
     }
 ]
 
 
 if __name__ == "__main__":
-    from functions import get_isco, parallel_chat
+    from functions import parallel_chat, prepare_inputs, results_to_df, build_full_results
     import time
-    
-    # Load input data for batch classification
-    input_file = DATA_DIR / os.getenv("ISCO_INPUT_FILE", "inputs.csv")  
-    if input_file.exists():
-        print(f"Loading input data from {input_file}...")
-        inputs_df = pd.read_csv(input_file)
-        
-        inputs_df["job"] = inputs_df["job"].fillna("").astype(str)
-        inputs_df["description"] = inputs_df["description"].fillna("").astype(str)
 
-        # Create merged column
-        inputs_df["job_description"] = (
-            inputs_df["job"].str.strip() + " " + inputs_df["description"].str.strip()
-        ).str.strip()
-        
-        # Assuming the CSV has a column with job descriptions
-        job_column = 'job_description'  # Change this to match your CSV column name
-        
-        if job_column in inputs_df.columns:
-            inputs = inputs_df[job_column].tolist()
-            
-            print(f"\nProcessing {len(inputs)} job descriptions in parallel...")
-            start_time = time.time()
-            
-            results = parallel_chat(
-                inputs,
-                client,
-                system_prompt,
-                tools,
-                isco_store,
-                glossary_store,
-                max_workers=50,
-                model="gpt-5-mini",
-                isco_df=isco_df
-            )
-            
-            end_time = time.time()
-            elapsed_time = end_time - start_time
-            
-            # Convert to DataFrame (failed queries stay in place as rows with an error message)
-            n_failed = sum(r is None for r in results)
-            results_data = [
-                r.to_dict() if r is not None else {"explanation": "ERROR: classification failed"}
-                for r in results
-            ]
-            results_df = pd.DataFrame(results_data, index=inputs_df.index)
+    input_file = DATA_DIR / os.getenv("ISCO_INPUT_FILE", "inputs.csv")
+    if not input_file.exists():
+        raise SystemExit(f"No input file found at {input_file}")
 
-            # Ensure isei is saved as integer (not float)
-            if 'isei' in results_df.columns:
-                results_df['isei'] = results_df['isei'].astype('Int64')  # pandas nullable integer
+    # Read everything exactly as written: keep blank lines, and keep answers such as "NA" as text
+    print(f"Loading input data from {input_file}...")
+    inputs_df = pd.read_csv(input_file, dtype=str, keep_default_na=False, skip_blank_lines=False)
 
-            # Combine with original data (same row order and index)
-            output_df = pd.concat([inputs_df, results_df], axis=1)
-            
-            # Save results with proper float formatting for cost
-            output_file = OUTPUT_DIR / "last_batch_classification_results.csv"
-            output_df.to_csv(output_file, index=False, float_format='%.10f')
-            print(f"\nResults saved to {output_file}")
-            print(f"\nFirst few results:")
-            print(results_df.head())
-            
-            # Print timing and summary statistics
-            print(f"\n{'='*60}")
-            print(f"PROCESSING COMPLETE")
-            print(f"{'='*60}")
-            print(f"Total time: {elapsed_time:.2f} seconds ({elapsed_time/60:.2f} minutes)")
-            print(f"Jobs processed: {len(results_df)}")
-            print(f"Failed queries: {n_failed}")
-            print(f"Average time per job: {elapsed_time/len(results_df):.2f} seconds")
-            print(f"Throughput: {len(results_df)/(elapsed_time/60):.2f} jobs/minute")
-        
-        
-            if 'cost' in results_df.columns:
-                total_cost = results_df['cost'].sum()
-                print(f"\nTotal cost: ${total_cost:.10f}")
-                print(f"Average cost per query: ${total_cost/len(results_df):.10f}")
-        else:
-            print(f"Warning: Column '{job_column}' not found in {input_file}")
-            print(f"Available columns: {list(inputs_df.columns)}")
-    else:
-        print(f"\nNo input file found at {input_file}")
-        print("Place your CSV file with job descriptions there to run batch classification.")
+    missing = {"job", "description"} - set(inputs_df.columns)
+    if missing:
+        raise SystemExit(f"Missing column(s) {sorted(missing)}. Found: {list(inputs_df.columns)}")
+
+    # Mark empty and duplicate rows, and save the list of removed rows
+    prepared_df = prepare_inputs(inputs_df)
+    to_classify = prepared_df[prepared_df["row_status"] == "classified"]
+    removed_df = prepared_df[prepared_df["row_status"] != "classified"]
+
+    removed_file = OUTPUT_DIR / "last_batch_removed_rows.csv"
+    removed_df.to_csv(removed_file, index=False)
+
+    n_empty = (prepared_df["row_status"] == "empty").sum()
+    n_duplicates = (prepared_df["row_status"] == "duplicate").sum()
+    print(f"\nInput rows: {len(prepared_df)}")
+    print(f"Removed: {n_empty} empty, {n_duplicates} duplicate(s)")
+    print(f"Classifying {len(to_classify)} unique job descriptions in parallel...")
+
+    # Classify the remaining rows
+    start_time = time.time()
+    results = parallel_chat(
+        to_classify["job_description"].tolist(),
+        client,
+        system_prompt,
+        tools,
+        isco_store,
+        glossary_store,
+        max_workers=50,
+        model="gpt-6-luna",
+        isco_df=isco_df
+    )
+    elapsed_time = time.time() - start_time
+    n_failed = sum(r is None for r in results)
+    results_df = results_to_df(results, to_classify["input_row"])
+
+    # File with the classified rows only
+    classified_df = to_classify.drop(columns=["row_status", "duplicate_of_row"]).merge(
+        results_df, left_on="input_row", right_index=True, how="left", validate="one_to_one"
+    )
+    classified_file = OUTPUT_DIR / "last_batch_classification_results.csv"
+    classified_df.to_csv(classified_file, index=False, float_format="%.10f")
+
+    # File with all input rows, in the original order
+    full_df = build_full_results(prepared_df, results_df)
+    if len(full_df) != len(inputs_df):
+        raise RuntimeError("The full results do not have the same number of rows as the input")
+    full_file = OUTPUT_DIR / "last_batch_full_results.csv"
+    full_df.to_csv(full_file, index=False, float_format="%.10f")
+
+    # Summary
+    total_cost = results_df["cost"].sum()
+    print(f"\n{'='*60}")
+    print("PROCESSING COMPLETE")
+    print(f"{'='*60}")
+    print(f"Total time: {elapsed_time:.2f} seconds ({elapsed_time/60:.2f} minutes)")
+    print(f"Classified: {len(results_df) - n_failed}")
+    print(f"Failed queries: {n_failed}")
+    print(f"Total cost: ${total_cost:.10f}")
+    if len(results_df) > 0:
+        print(f"Average cost per query: ${total_cost/len(results_df):.10f}")
+    print("\nFiles saved:")
+    print(f"  Classified rows only: {classified_file}")
+    print(f"  Removed rows:         {removed_file}")
+    print(f"  All input rows:       {full_file}")

@@ -11,19 +11,19 @@ import pandas as pd
 from pathlib import Path
 
 
-# OpenAI API Pricing for gpt-5-mini (USD per 1M tokens), see https://developers.openai.com/api/docs/pricing
+# OpenAI API Pricing for gpt-6-luna (USD per 1M tokens), see https://developers.openai.com/api/docs/pricing
 PRICING = {
-    "gpt-5-mini": {
-        "input": 0.25,
-        "cached_input": 0.025,
-        "output": 2.00
+    "gpt-6-luna": {
+        "input": 0.10,
+        "cached_input": 0.01,
+        "output": 0.50
     }
 }
 
 NOT_CLASSIFIABLE_TITLE = "Not classifiable"
 
 
-def calculate_cost(tokens: Dict[str, int], model: str = "gpt-5-mini") -> float:
+def calculate_cost(tokens: Dict[str, int], model: str = "gpt-6-luna") -> float:
     """
     Calculate the cost of API usage based on token counts.
     
@@ -69,7 +69,7 @@ class ISCOResult:
     tools_used: List[Dict[str, Any]] = field(default_factory=list)
     tokens: Dict[str, int] = field(default_factory=dict)
     cost: float = 0.0
-    model: str = "gpt-5-mini"
+    model: str = "gpt-6-luna"
     
     def __str__(self):
         """String representation of the result."""
@@ -120,7 +120,7 @@ class ISCOResult:
             'isei': self.isei,
             'explanation': self.explanation,
             'elapsed_seconds': self.elapsed_seconds,
-            'any_tools_used': len(self.tools_used) > 0,
+            'tools_used': "; ".join(dict.fromkeys(t['name'] for t in self.tools_used)) or "none",
             'cost': round(self.cost, 10),  # Round to 10 decimal places for storage
             'model': self.model
         }
@@ -139,7 +139,7 @@ class ISCOResult:
 
 
 def handle_tool_calls(client, messages, tools, isco_store, glossary_store, 
-                     model="gpt-5-mini", max_iterations=5):
+                     model="gpt-6-luna", max_iterations=5):
     """
     Handle tool calls in a loop until completion.
     Optimized for speed - typically completes in 1-3 iterations.
@@ -150,44 +150,44 @@ def handle_tool_calls(client, messages, tools, isco_store, glossary_store,
     for iteration in range(max_iterations + 1):
         # After max_iterations rounds of searching, force a final answer from what was retrieved
         tool_choice = "auto" if iteration < max_iterations else "none"
-        response = client.chat.completions.create(
+        response = client.responses.create(
             model=model,
-            messages=messages,
+            input=messages,
             tools=tools,
-            tool_choice=tool_choice
+            tool_choice=tool_choice,
+            reasoning={"effort": "medium"},
+            store=False,
+            include=["reasoning.encrypted_content"]
         )
         
         # Accumulate token usage
         if response.usage:
-            for key in ['prompt_tokens', 'completion_tokens', 'total_tokens']:
-                total_tokens[key] = total_tokens.get(key, 0) + getattr(response.usage, key, 0)
-            
-            # Handle prompt_tokens_details if available
-            if hasattr(response.usage, 'prompt_tokens_details') and response.usage.prompt_tokens_details:
-                if 'prompt_tokens_details' not in total_tokens:
-                    total_tokens['prompt_tokens_details'] = {}
-                details = response.usage.prompt_tokens_details
-                for key in ['cached_tokens', 'audio_tokens']:
-                    if hasattr(details, key):
-                        val = getattr(details, key, 0) or 0
-                        total_tokens['prompt_tokens_details'][key] = \
-                            total_tokens['prompt_tokens_details'].get(key, 0) + val
-        
-        assistant_message = response.choices[0].message
-        messages.append(assistant_message)
-        
+            usage = response.usage
+            details = usage.input_tokens_details
+            cached = (details.cached_tokens or 0) if details else 0
+            total_tokens['prompt_tokens'] = total_tokens.get('prompt_tokens', 0) + usage.input_tokens
+            total_tokens['completion_tokens'] = total_tokens.get('completion_tokens', 0) + usage.output_tokens
+            total_tokens['total_tokens'] = total_tokens.get('total_tokens', 0) + usage.total_tokens
+            token_details = total_tokens.setdefault('prompt_tokens_details', {'cached_tokens': 0})
+            token_details['cached_tokens'] += cached
+
         # Check if there are tool calls
-        if not assistant_message.tool_calls:
+        tool_calls = [item for item in response.output if item.type == "function_call"]
+        if not tool_calls:
+            messages.append({"role": "assistant", "content": response.output_text})
             return messages, tools_used, total_tokens
+
+        # Keep the model's reasoning and tool calls for the next round
+        messages.extend(response.output)
         
         # Process each tool call
-        for tool_call in assistant_message.tool_calls:
-            function_name = tool_call.function.name
-            function_args = json.loads(tool_call.function.arguments)
+        for tool_call in tool_calls:
+            function_name = tool_call.name
+            function_args = json.loads(tool_call.arguments)
             
             # Record tool usage
             tools_used.append({
-                'id': tool_call.id,
+                'id': tool_call.call_id,
                 'name': function_name,
                 'arguments': function_args
             })
@@ -208,9 +208,9 @@ def handle_tool_calls(client, messages, tools, isco_store, glossary_store,
             
             # Add tool result to messages
             messages.append({
-                "role": "tool",
-                "tool_call_id": tool_call.id,
-                "content": result_text or "No results found."
+                "type": "function_call_output",
+                "call_id": tool_call.call_id,
+                "output": result_text or "No results found."
             })
     
     return messages, tools_used, total_tokens
@@ -302,6 +302,7 @@ def process_isco_result(messages: List[Dict], tools_used: List[Dict],
     if not isco_code or isco_code == "9999":
         isco_code = "9999"
         isco_title = NOT_CLASSIFIABLE_TITLE
+        isei = 0
         if not explanation:
             explanation = "Unclassifiable job description."
     
@@ -322,7 +323,7 @@ def process_isco_result(messages: List[Dict], tools_used: List[Dict],
 
 
 def get_isco(query: str, client, system_prompt: str, tools: List[Dict],
-             isco_store, glossary_store, model: str = "gpt-5-mini", 
+             isco_store, glossary_store, model: str = "gpt-6-luna", 
              isco_df: pd.DataFrame = None) -> ISCOResult:
     """
     Classify a job description using the ISCO classification system.
@@ -376,7 +377,7 @@ def get_isco(query: str, client, system_prompt: str, tools: List[Dict],
 
 def parallel_chat(queries: List[str], client, system_prompt: str, tools: List[Dict],
                  isco_store, glossary_store, max_workers: int = 20,
-                 model: str = "gpt-5-mini", isco_df: pd.DataFrame = None) -> List[ISCOResult]:
+                 model: str = "gpt-6-luna", isco_df: pd.DataFrame = None) -> List[ISCOResult]:
     """
     Process multiple queries in parallel for maximum speed.
     
@@ -446,3 +447,94 @@ def isco_diff_position(code1: Optional[str], code2: Optional[str]) -> Optional[i
     
     # One is a prefix of the other
     return min(len(code1), len(code2)) + 1
+
+
+
+# Columns of the classification results, in output order
+RESULT_COLUMNS = [
+    "isco", "pct_certain", "pct_serious", "isco_title", "isei", "explanation",
+    "elapsed_seconds", "tools_used", "cost", "model",
+    "total_input", "total_output", "total_cached_input"
+]
+INTEGER_COLUMNS = ["pct_certain", "pct_serious", "isei",
+                   "total_input", "total_output", "total_cached_input"]
+USAGE_COLUMNS = ["elapsed_seconds", "tools_used", "cost",
+                 "total_input", "total_output", "total_cached_input"]
+
+
+def prepare_inputs(inputs_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Number every input row and mark which ones need to be classified.
+
+    Adds these columns (no row is removed here):
+        input_row: position in the input file (1 = first row below the header)
+        job_description: job and description combined, as sent to the model
+        row_status: 'classified', 'duplicate' or 'empty'
+        duplicate_of_row: for duplicates, the input_row that is classified instead
+    """
+    df = inputs_df.fillna("").reset_index(drop=True)
+    df.insert(0, "input_row", range(1, len(df) + 1))
+    df["job_description"] = (
+        df["job"].str.strip() + " " + df["description"].str.strip()
+    ).str.strip()
+
+    is_empty = df["job_description"] == ""
+
+    # Compare without case sensitivity: "Dentiste", "dentiste" and "DENTISTE" are the same
+    comparison_key = df["job_description"].str.casefold()
+    is_duplicate = ~is_empty & comparison_key.duplicated(keep="first")
+
+    df["row_status"] = "classified"
+    df.loc[is_empty, "row_status"] = "empty"
+    df.loc[is_duplicate, "row_status"] = "duplicate"
+
+    # 0 means that the row is not a duplicate
+    first_row = df.groupby(comparison_key)["input_row"].transform("first")
+    df["duplicate_of_row"] = first_row.where(is_duplicate, 0)
+    return df
+
+
+def results_to_df(results: List[Optional[ISCOResult]], input_rows) -> pd.DataFrame:
+    """Convert results to a DataFrame indexed by input_row (failed queries keep their row)."""
+    data = [
+        r.to_dict() if r is not None else {"explanation": "ERROR: classification failed"}
+        for r in results
+    ]
+    df = pd.DataFrame(data, index=pd.Index(input_rows, name="input_row"), columns=RESULT_COLUMNS)
+    return df.astype({col: "Int64" for col in INTEGER_COLUMNS})
+
+
+def build_full_results(prepared_df: pd.DataFrame, results_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Put empty and duplicate rows back: same number of rows and same order as the input file.
+    Rows are matched by input_row, never by position, so results cannot shift.
+    """
+    is_empty = prepared_df["row_status"] == "empty"
+    is_duplicate = prepared_df["row_status"] == "duplicate"
+
+    # Duplicates take the result of the row they duplicate, all others their own
+    source_row = prepared_df["input_row"].mask(is_duplicate, prepared_df["duplicate_of_row"])
+    full = results_df.reindex(source_row)
+    full.index = prepared_df.index
+
+    # Removed rows used no time or tokens: 0 keeps the totals correct
+    for col in USAGE_COLUMNS:
+        no_usage = "none" if col == "tools_used" else 0
+        full[col] = full[col].mask(is_empty | is_duplicate, no_usage)
+
+    # Fixed values for empty rows
+    empty_values = {
+        "isco": "9999",
+        "pct_certain": 100,
+        "pct_serious": 0,
+        "isco_title": NOT_CLASSIFIABLE_TITLE,
+        "isei": 0,
+        "explanation": "Empty job and description fields.",
+        "model": "not used",
+    }
+    for col, value in empty_values.items():
+        if col not in INTEGER_COLUMNS:
+            full[col] = full[col].astype(object)
+        full[col] = full[col].mask(is_empty, value)
+
+    return pd.concat([prepared_df, full], axis=1)

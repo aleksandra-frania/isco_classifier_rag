@@ -102,7 +102,7 @@ def isco_to_chunks(isco_df: pd.DataFrame) -> List[Dict[str, Any]]:
         if text.strip():
             chunks.append({
                 'context': context,
-                'text': text
+                'text': f"{context}\n\n{text}"
             })
     
     return chunks
@@ -115,7 +115,7 @@ def glossary_to_chunks(glossary_df: pd.DataFrame) -> List[Dict[str, Any]]:
     for _, row in glossary_df.iterrows():
         chunks.append({
             'context': row['context'],
-            'text': row['text']
+            'text': f"{row['context']}: {row['text']}"
         })
     
     return chunks
