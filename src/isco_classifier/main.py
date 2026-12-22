@@ -100,12 +100,15 @@ if __name__ == "__main__":
     if missing:
         raise SystemExit(f"Missing column(s) {sorted(missing)}. Found: {list(inputs_df.columns)}")
 
+    # Results are named after the input file and the start time, so no run overwrites another
+    run_name = f"{input_file.stem}_{time.strftime('%Y-%m-%d_%H-%M-%S')}"
+
     # Mark empty and duplicate rows, and save the list of removed rows
     prepared_df = prepare_inputs(inputs_df)
     to_classify = prepared_df[prepared_df["row_status"] == "classified"]
     removed_df = prepared_df[prepared_df["row_status"] != "classified"]
 
-    removed_file = OUTPUT_DIR / "last_batch_removed_rows.csv"
+    removed_file = OUTPUT_DIR / f"{run_name}_removed.csv"
     removed_df.to_csv(removed_file, index=False)
 
     n_empty = (prepared_df["row_status"] == "empty").sum()
@@ -135,14 +138,14 @@ if __name__ == "__main__":
     classified_df = to_classify.drop(columns=["row_status", "duplicate_of_row"]).merge(
         results_df, left_on="input_row", right_index=True, how="left", validate="one_to_one"
     )
-    classified_file = OUTPUT_DIR / "last_batch_classification_results.csv"
+    classified_file = OUTPUT_DIR / f"{run_name}_classified.csv"
     classified_df.to_csv(classified_file, index=False, float_format="%.10f")
 
     # File with all input rows, in the original order
     full_df = build_full_results(prepared_df, results_df)
     if len(full_df) != len(inputs_df):
         raise RuntimeError("The full results do not have the same number of rows as the input")
-    full_file = OUTPUT_DIR / "last_batch_full_results.csv"
+    full_file = OUTPUT_DIR / f"{run_name}_full.csv"
     full_df.to_csv(full_file, index=False, float_format="%.10f")
 
     # Summary

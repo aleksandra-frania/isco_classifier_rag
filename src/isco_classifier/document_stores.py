@@ -1,6 +1,8 @@
 """
 Document stores for RAG retrieval using ChromaDB with vector (semantic) search.
 """
+import hashlib
+import json
 import chromadb
 from chromadb.config import Settings
 from chromadb.utils import embedding_functions
@@ -12,6 +14,7 @@ import re
 
 # Default data paths - can be overridden
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
+EMBEDDING_MODEL = "text-embedding-3-small"
 
 
 class RAGStore:
@@ -19,6 +22,7 @@ class RAGStore:
     
     def __init__(self, db_path: str, collection_name: str, openai_client):
         """Initialize the RAG store."""
+        self.collection_name = collection_name        
         self.client = chromadb.PersistentClient(
             path=db_path,
             settings=Settings(anonymized_telemetry=False)
@@ -27,7 +31,7 @@ class RAGStore:
         # Use OpenAI embeddings
         self.embedding_function = embedding_functions.OpenAIEmbeddingFunction(
             api_key=openai_client.api_key,
-            model_name="text-embedding-3-small"
+            model_name=EMBEDDING_MODEL
         )
         
         self.collection = self.client.get_or_create_collection(
@@ -36,26 +40,35 @@ class RAGStore:
             metadata={"hnsw:space": "cosine"}
         )
     
-    def insert(self, chunks: List[Dict[str, Any]]):
-        """Insert document chunks into the store."""
-        if not chunks:
+    def update(self, chunks: List[Dict[str, Any]]):
+        """
+        Make sure the store contains exactly these chunks.
+        Rebuilds it if the data, the way chunks are built or the embedding model changed,
+        or if an earlier build was interrupted. Otherwise nothing is embedded again.
+        """
+        content = json.dumps([EMBEDDING_MODEL, chunks], ensure_ascii=False)
+        fingerprint = hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+        saved_fingerprint = (self.collection.metadata or {}).get("fingerprint")
+        if saved_fingerprint == fingerprint and self.collection.count() == len(chunks):
+            print(f"{self.collection_name}: up to date ({len(chunks)} chunks).")
             return
-        
-        # Check if collection is already populated
-        if self.collection.count() > 0:
-            print(f"Collection already contains {self.collection.count()} items. Skipping insertion.")
-            return
-        
-        documents = [chunk['text'] for chunk in chunks]
-        metadatas = [{'context': chunk['context']} for chunk in chunks]
-        ids = [f"chunk_{i}" for i in range(len(chunks))]
-        
+
+        print(f"{self.collection_name}: new or changed data, embedding {len(chunks)} chunks...")
+        self.client.delete_collection(self.collection_name)
+        self.collection = self.client.create_collection(
+            name=self.collection_name,
+            embedding_function=self.embedding_function,
+            metadata={"hnsw:space": "cosine", "fingerprint": fingerprint}
+        )
+
         # ChromaDB handles embedding and indexing automatically
         self.collection.add(
-            documents=documents,
-            metadatas=metadatas,
-            ids=ids
+            documents=[chunk['text'] for chunk in chunks],
+            metadatas=[{'context': chunk['context']} for chunk in chunks],
+            ids=[f"chunk_{i}" for i in range(len(chunks))]
         )
+        print(f"{self.collection_name}: done.")
     
     def search(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
         """
@@ -174,48 +187,24 @@ def load_isco_table(data_dir: Path) -> pd.DataFrame:
     return isco_df.reset_index(drop=True)
 
 def create_isco_store(db_path: str, openai_client, data_dir: Path = DEFAULT_DATA_DIR) -> RAGStore:
-    """Create or load ISCO document store."""
+    """Open the ISCO store and rebuild it if the ISCO data changed."""
     store = RAGStore(db_path, "isco_collection", openai_client)
-
-    # Only load and process data if the collection is empty
-    if store.collection.count() == 0:
-        print("Loading ISCO data...")
-        isco_df = load_isco_table(data_dir)
-        chunks = isco_to_chunks(isco_df)
-        print(f"Inserting {len(chunks)} ISCO chunks...")
-        store.insert(chunks)
-        print("ISCO store created successfully!")
-    else:
-        print(f"ISCO store loaded with {store.collection.count()} existing chunks.")
-
+    store.update(isco_to_chunks(load_isco_table(data_dir)))
     return store
 
 
 def create_glossary_store(db_path: str, openai_client, data_dir: Path = DEFAULT_DATA_DIR) -> RAGStore:
-    """Create or load glossary document store."""
+    """Open the glossary store and rebuild it if the glossary or school data changed."""
     store = RAGStore(db_path, "glossary_collection", openai_client)
-    
-    # Only load and process data if the collection is empty
-    if store.collection.count() == 0:
-        print("Loading glossary data...")
-        
-        # Load school data (now CSV instead of RDS)
-        schools_df = pd.read_csv(data_dir / "l1_schools_2025.csv")
-        schools_df = schools_df.rename(columns={"codeSchool": "context", "name": "text"})
-        schools_df["text"] = "Abbreviation for " + schools_df["text"] + ", a secondary school"
-        
-        # Load glossary data
-        glossary_df = pd.read_csv(data_dir / "glossary.csv")
-        
-        # Combine
-        combined_df = pd.concat([schools_df, glossary_df], ignore_index=True)
-        
-        # Create chunks and insert
-        chunks = glossary_to_chunks(combined_df)
-        print(f"Inserting {len(chunks)} glossary chunks...")
-        store.insert(chunks)
-        print("Glossary store created successfully!")
-    else:
-        print(f"Glossary store loaded with {store.collection.count()} existing chunks.")
-    
+
+    # School abbreviations
+    schools_df = pd.read_csv(data_dir / "l1_schools_2025.csv")
+    schools_df = schools_df.rename(columns={"codeSchool": "context", "name": "text"})
+    schools_df["text"] = "Abbreviation for " + schools_df["text"] + ", a secondary school"
+
+    # Glossary terms
+    glossary_df = pd.read_csv(data_dir / "glossary.csv")
+
+    combined_df = pd.concat([schools_df, glossary_df], ignore_index=True)
+    store.update(glossary_to_chunks(combined_df))
     return store
