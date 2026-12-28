@@ -100,9 +100,8 @@ Botzfra,"Luxembourgish term for cleaning lady, may come misspelled as botsfra or
 Gartner,"Misspelled Luxembourgish and German term for 'gardener'. It may come misspelled as gartener or gartnter or similar."
 Gouvernante,"French term for 'housekeeper'"
 Housekeeper,"A person employed to manage household affairs, including cleaning, cooking, and other domestic tasks. It does NOT refer to descriptions such as 'hausfra', 'femme/homme au foyer', mère/père à domicile', 'zu Hause', and similar, which indicate stay-at-home parents and should be considered as unemployed."
-
-
-
+Chef/Cheffe,"In Luxembourgish and German, 'Chef' means boss or manager, not cook. If the input combines 'Chef' with the name of a company that is not a restaurant, canteen, hotel or catering business, the person is a manager and must NOT be coded as a cook or chef (3434, 5120). Use the manager code for the industry of the company, for example 1323 in construction, 1342 in health care or 1343 in aged care. If it is not known what the company does, use the broad code for managers (1000). It means cook only if the input mentions a kitchen, cooking or a restaurant. Job titles such as 'chef d'équipe', 'chef de chantier' or 'chef de cuisine' have their own meaning."
+ka,"Luxembourgish and German shortcut for 'keng Ahnung' or 'keine Ahnung', meaning 'no idea' or 'I don't know'. It is an honest answer, not a joke. Ignore the word itself and code the rest of the input as usual. Only if the input contains nothing else about the job, it is 9999. In a sentence, followed by a verb, 'ka' can also be Luxembourgish for 'can'."
 
 
 

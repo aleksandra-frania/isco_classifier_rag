@@ -87,6 +87,7 @@ tools = [
 if __name__ == "__main__":
     from functions import (parallel_chat, prepare_inputs, results_to_df, build_full_results,
                            load_progress, save_progress, check_price)
+    from company_lookup import run_company_lookups
     import hashlib
     import json
     import time
@@ -156,6 +157,17 @@ if __name__ == "__main__":
         isco_df=isco_df,
         on_result=on_result
     )
+    # Look up unknown companies (glossary first, then the web) for broad codes and 9999
+    def on_lookup_result(key, result):
+        saved[key] = result
+        save_progress(progress_file, run_id, key, result)
+
+    lookup_file = OUTPUT_DIR / "company_lookups.csv"
+    lookup_summary = run_company_lookups(
+        dict(zip(keys, texts)), saved, on_lookup_result, lookup_file, client, system_prompt,
+        tools, isco_store, glossary_store, model, isco_df
+    )
+    
     elapsed_time = time.time() - start_time
     results = [saved.get(key) for key in keys]  # None = failed
     n_failed = sum(r is None for r in results)
@@ -186,6 +198,8 @@ if __name__ == "__main__":
     print(f"Total cost: ${total_cost:.10f}")
     if len(results_df) > 0:
         print(f"Average cost per query: ${total_cost/len(results_df):.10f}")
+    print(f"Web search cost (not in the total above): ${lookup_summary['web_cost']:.4f}")
+    print(f"Rows that need more information: {(full_df['needs_information'] == 'yes').sum()}")
     print("\nFiles saved:")
     print(f"  Classified rows only: {classified_file}")
     print(f"  Removed rows:         {removed_file}")
@@ -193,7 +207,8 @@ if __name__ == "__main__":
     
 
     # The final files are saved: the progress file is only still needed to retry failed rows
-    if n_failed > 0:
-        print(f"\n{n_failed} row(s) failed. Run the script again to retry only those.")
+    n_retry = n_failed + lookup_summary["n_unchecked"]
+    if n_retry > 0:
+        print(f"\n{n_retry} row(s) failed or could not be checked. Run the script again to retry only those.")
     else:
         progress_file.unlink(missing_ok=True)

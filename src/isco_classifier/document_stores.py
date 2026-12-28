@@ -70,6 +70,30 @@ class RAGStore:
         )
         print(f"{self.collection_name}: done.")
     
+    def find_terms(self, text: str, limit: int = 5) -> List[Dict[str, Any]]:
+        """
+        Find the entries whose term is literally in the text (upper/lower case is ignored).
+        Needed for short terms such as 'ka', which the search by meaning often misses.
+        """
+        entries = self.collection.get()
+        matches = []
+        for doc, metadata in zip(entries['documents'], entries['metadatas']):
+            context = metadata['context']
+            # Terms can have several spellings: 'Chef/Cheffe' or 'Hausfrau, Hausmann'
+            terms = [t.strip() for t in context.split(',')]
+            for term in list(terms):
+                parts = [p.strip() for p in term.split('/')]
+                if len({len(p.split()) for p in parts}) == 1:
+                    terms.extend(parts)
+            found = [t for t in terms if t and re.search(rf"(?<!\w){re.escape(t)}(?!\w)", text, re.IGNORECASE)]
+            if found:
+                matches.append((max(found, key=len).casefold(), {'text': doc, 'context': context}))
+
+        # 'Mère au foyer' also contains 'Foyer' (an insurance company): keep only the longer term
+        matches = [(term, entry) for term, entry in matches
+                   if not any(term != other and term in other for other, _ in matches)]
+        return [entry for _, entry in matches[:limit]]    
+    
     def search(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
         """
         Search for relevant chunks using vector (semantic) retrieval.

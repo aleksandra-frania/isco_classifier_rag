@@ -200,7 +200,12 @@ def handle_tool_calls(client, messages, tools, isco_store, glossary_store,
             if function_name == "rag_retrieve_isco_excerpts":
                 results = isco_store.search(function_args['text'], top_k=7)
             elif function_name == "rag_retrieve_glossary_excerpts":
-                results = glossary_store.search(function_args['text'], top_k=3)
+                # Terms that are literally in the student's text come first, then similar entries
+                student_text = messages[1]["content"].split("\n\n[Additional information")[0]
+                results = glossary_store.find_terms(student_text)
+                known = {r['context'] for r in results}
+                results += [r for r in glossary_store.search(function_args['text'], top_k=3)
+                            if r['context'] not in known]
             else:
                 results = []
             
@@ -465,6 +470,7 @@ def isco_diff_position(code1: Optional[str], code2: Optional[str]) -> Optional[i
 # Columns of the classification results, in output order
 RESULT_COLUMNS = [
     "isco", "pct_certain", "pct_serious", "isco_title", "isei", "explanation",
+    "company", "company_info", "needs_information", "isco_before_lookup",
     "elapsed_seconds", "tools_used", "cost", "model",
     "total_input", "total_output", "total_cached_input"
 ]
@@ -542,6 +548,10 @@ def build_full_results(prepared_df: pd.DataFrame, results_df: pd.DataFrame) -> p
         "isco_title": NOT_CLASSIFIABLE_TITLE,
         "isei": 0,
         "explanation": "Empty job and description fields.",
+        "company": "none",
+        "company_info": "none",
+        "needs_information": "no",
+        "isco_before_lookup": "none",
         "model": "not used",
     }
     for col, value in empty_values.items():
