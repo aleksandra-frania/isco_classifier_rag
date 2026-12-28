@@ -23,6 +23,12 @@ PRICING = {
 NOT_CLASSIFIABLE_TITLE = "Not classifiable"
 
 
+def check_price(model: str):
+    """Stop the program if the model has no price, before any money is spent."""
+    if model not in PRICING:
+        raise SystemExit(f"No price for '{model}' in PRICING (functions.py). Add it before running.")
+    
+
 def calculate_cost(tokens: Dict[str, int], model: str = "gpt-6-luna") -> float:
     """
     Calculate the cost of API usage based on token counts.
@@ -34,8 +40,6 @@ def calculate_cost(tokens: Dict[str, int], model: str = "gpt-6-luna") -> float:
     Returns:
         Cost in USD
     """
-    if model not in PRICING:
-        return 0.0
     
     pricing = PRICING[model]
     

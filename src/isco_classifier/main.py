@@ -86,11 +86,13 @@ tools = [
 
 if __name__ == "__main__":
     from functions import (parallel_chat, prepare_inputs, results_to_df, build_full_results,
-                           load_progress, save_progress)
+                           load_progress, save_progress, check_price)
     import hashlib
     import json
     import time
 
+    model = "gpt-6-luna"
+    check_price(model)
     input_file = DATA_DIR / os.getenv("ISCO_INPUT_FILE", "inputs.csv")
     if not input_file.exists():
         raise SystemExit(f"No input file found at {input_file}")
@@ -122,7 +124,6 @@ if __name__ == "__main__":
 
     # Classify the remaining rows. Every result is saved as soon as it is finished, so a run
     # that stops early can be continued by starting the script again.
-    model = "gpt-6-luna"
     progress_file = OUTPUT_DIR / f"{input_file.stem}_progress.jsonl"
 
     # Saved results are only reused if model, prompt, tools and reference data are the same
