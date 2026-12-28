@@ -3,9 +3,11 @@
 This project implements an **ISCO-08 job classification pipeline** using:
 
 - 🔎 **RAG (Retrieval-Augmented Generation)** with ChromaDB  
-- 🧠 **OpenAI GPT models** (`gpt-5-mini`)  
+- 🧠 **OpenAI GPT models** (`gpt-6-luna`, via the Responses API)  
 - 📚 Semantic vector search (embeddings with `text-embedding-3-small`, cosine similarity)
 - ⚡ Parallel batch processing  
+- 🧹 Empty and duplicate rows are removed before classification and added back afterwards  
+- 💾 Interrupted runs continue where they stopped  
 
 It classifies short job descriptions (e.g. written by children about their parents) into official **ISCO-08 occupation codes**, and returns:
 
@@ -46,8 +48,9 @@ isco_classifier_rag/
 │       ├── main.py
 │       └── test.py
 │
+├── LICENSE
 ├── README.md
-├── requirements.txt
+└── requirements.txt
 ```
 
 > **Note:** `data/raw/inputs.csv` contains fictional example data for demonstration purposes only — it does not contain real job descriptions or respondent data.
@@ -119,16 +122,12 @@ PROCESSED_DIR/openai_isco.db
 PROCESSED_DIR/openai_glossary.db
 ```
 
-The first time you run the script:
+The first time you run the script, the reference files are loaded, combined and embedded using `text-embedding-3-small`:
 
-- ISCO CSV files are loaded
-- Duplicates are removed
-- Translations and ISEI values are merged
-- Chunks are created
-- Everything is embedded using `text-embedding-3-small`
-- Stored persistently
+- **ISCO store:** code, English title, German/French title, ISEI value, definition, tasks, included and excluded occupations, and notes for Luxembourg
+- **Glossary store:** glossary terms and school abbreviations, each together with its explanation
 
-Subsequent runs reuse the stored database.
+Later runs reuse the stores. If the reference data changes, the affected store is **rebuilt automatically**. There is no need to delete anything.
 
 ---
 
@@ -156,7 +155,7 @@ ISCO_CODE, PCT_CERTAIN, PCT_SERIOUS
 5. The system:
    - Looks up title + ISEI
    - Calculates token cost
-   - Stores metadata
+   - Saves the result immediately
 
 ---
 
@@ -170,6 +169,8 @@ The input CSV needs a header row with these two columns:
 | description | Optional free-text description of the job (may be empty) |
 
 Both columns are combined into one text per respondent before classification.
+Other columns (such as an ID) are kept in the output, but are not sent to the model.
+Everything is read exactly as written: completely blank lines count as empty rows, and answers such as "NA" are treated as text.
 See `data/raw/inputs.csv` for a (fictional) example.
 
 # 🚀 Running Batch Classification
@@ -178,16 +179,30 @@ See `data/raw/inputs.csv` for a (fictional) example.
 python src/isco_classifier/main.py
 ```
 
-If the input file exists, the script will:
+The script will:
 
-- Process jobs in parallel (`max_workers=50`)
-- Print timing statistics
-- Print cost summary
-- Save output to:
+1. Stop if the model has no price in `PRICING`, or if the input file is missing
+2. Set aside **empty rows** and **duplicates**, so that no tokens are spent on them. Two rows are duplicates if job and description are the same, ignoring upper/lower case and spaces at the start and end. The first one is classified.
+3. Classify the remaining rows in parallel (`max_workers=50`)
+4. Save three files and print a time and cost summary
 
-```
-OUTPUT_DIR/last_batch_classification_results.csv
-```
+## Output files
+
+The files are named after the input file and the time of the run, so no run overwrites another:
+
+| File | Contents |
+|------|----------|
+| `inputs_2026-12-22_11-44-23_classified.csv` | Only the rows that were sent to the model |
+| `inputs_2026-12-22_11-44-23_removed.csv` | Empty and duplicate rows that were removed before classification |
+| `inputs_2026-12-22_11-44-23_full.csv` | **All input rows in their original order**, with duplicates and empty rows added back |
+
+Use the `_full` file for statistics about respondents.
+
+## Interrupted runs and failed rows
+
+Every result is saved to `OUTPUT_DIR/<input file>_progress.jsonl` as soon as it is finished. If a run stops early (crash, `Ctrl+C`), start the script again: it continues with the rows that are still missing. If some rows failed, starting it again retries only those.
+
+The progress file is deleted once all rows have succeeded. Saved results are only reused if the model, prompt, tools and reference data are unchanged. Other changes in the code, such as the reasoning effort, are not detected: delete the progress file to start from the beginning.
 
 ---
 
@@ -212,6 +227,9 @@ You will see:
 - Explanation
 - Token usage
 - Cost
+- Searches made by the model
+
+This makes a real (paid) API call.
 
 ---
 
@@ -221,15 +239,17 @@ Pricing is defined inside `functions.py`:
 
 ```python
 PRICING = {
-    "gpt-5-mini": {
-        "input": 0.25,
-        "cached_input": 0.025,
-        "output": 2.00
+    "gpt-6-luna": {
+        "input": 0.10,
+        "cached_input": 0.01,
+        "output": 0.50
     }
 }
 ```
 
-Costs are calculated per 1M tokens.
+Prices are in USD per 1M tokens. They are not updated automatically, so compare them with [OpenAI's pricing page](https://developers.openai.com/api/docs/pricing) before a large run.
+
+The script stops before classifying anything if the model is not in this list. The cost of creating the embeddings is not included.
 
 Each result stores:
 
@@ -263,23 +283,37 @@ Adjust depending on:
 
 # 🧩 Output Columns
 
-The final CSV contains:
+The `_full` file contains all columns of the input file, plus:
 
 | Column | Description |
 |--------|-------------|
-| isco | ISCO-08 code |
-| isco_title | Official title |
-| isei | ISEI value |
+| input_row | Position in the input file (1 = first row below the header) |
+| job_description | Job and description combined, as sent to the model |
+| row_status | `classified`, `duplicate` or `empty` |
+| duplicate_of_row | For duplicates: the `input_row` whose result was copied (otherwise 0) |
+| isco | ISCO-08 code, `9999` = not classifiable |
 | pct_certain | Model certainty |
 | pct_serious | Model seriousness rating |
+| isco_title | Official title |
+| isei | ISEI value, 0 for code `9999` |
 | explanation | Model reasoning |
 | elapsed_seconds | Runtime per query |
-| any_tools_used | Whether RAG was used |
+| tools_used | Which search tools were used, or `none` |
+| cost | USD cost |
+| model | Model used |
 | total_input | Input tokens |
 | total_output | Output tokens |
 | total_cached_input | Cached tokens |
-| cost | USD cost |
-| model | Model used |
+
+The `_classified` file has the same columns, except `row_status` and `duplicate_of_row`. The `_removed` file has only the input columns and the first four columns of this table.
+
+**Good to know when analysing the results:**
+
+- **Empty rows** get code `9999`, certainty 100, seriousness 0 and ISEI 0. Leave them out (`row_status` = `empty`) when averaging certainty or seriousness.
+- **ISEI 0** is not a real score. Leave these rows out when averaging ISEI.
+- **Duplicates** have a copy of the result, but 0 for time, cost and tokens, so that totals are correct.
+- **Failed rows** have `ERROR: classification failed` in `explanation` and no code. Their `row_status` is `classified`.
+- Read `isco` as text, otherwise armed forces codes lose their leading zero (`0110`).
 
 ---
 
@@ -287,15 +321,33 @@ The final CSV contains:
 
 ## Change model
 
-In `main.py`:
+In `main.py` (and in `test.py` for the single test):
 
 ```python
-model="gpt-5-mini"
+model = "gpt-6-luna"
 ```
+
+Add the price of the new model to `PRICING` in `functions.py`. The model must support tools and reasoning in the Responses API.
+
+OpenAI retires models regularly. If you get a 404 error saying that the model has been deprecated, choose a new one from the [deprecations page](https://developers.openai.com/api/docs/deprecations).
+
+---
+
+## Change reasoning effort
+
+In `functions.py`:
+
+```python
+reasoning={"effort": "medium"}
+```
+
+Higher effort can improve difficult cases, but is slower and costs more.
 
 ---
 
 ## Change number of parallel workers
+
+In `main.py`:
 
 ```python
 max_workers=50
@@ -316,11 +368,13 @@ results = glossary_store.search(function_args['text'], top_k=3)
 
 # 🧱 Important Notes
 
-- ISCO codes are padded to 4 digits automatically
-- Duplicate ISCO rows are removed (keep last)
+- All ISCO codes in the reference data have 4 digits. If Excel removes leading zeros when saving the file (`0110` becomes `110`), they are restored when the file is loaded
+- Groups that share a code after padding (such as 112 and 1120) are reduced to the more specific one
 - ISEI values are converted to nullable integers
 - Empty job descriptions return code `9999`
-- Errors are caught and logged per query
+- An error in one query does not stop the others. The error message is printed in the console
+- The ISCO code returned by the model is not checked against the ISCO table
+- Job descriptions are sent to the OpenAI API. Responses are requested with `store=False`
 - The MIT license covers the code only. The ISCO-08 reference files in `data/raw/` come from the ILO and remain subject to their original terms.
 
 ---
@@ -334,7 +388,8 @@ This project provides:
 - Parallel processing
 - Cost tracking
 - Clean structured output
-- Persistent vector storage
+- Persistent vector storage that updates itself
+- Results in the same order as the input
 
 It is designed for **large-scale occupational classification tasks**.
 
